@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Re-sync tracked catalog-ID, family and video counts with the live endpoint.
+"""Re-sync tracked catalog-ID, family and video counts with the published catalog.
 
 The catalog drifts (models are added/retired weekly). Hand-editing seven
 files each time is how stale numbers survive. This script finds the defined
@@ -9,6 +9,11 @@ text intact.
 Usage:
     python3 scripts/sync_claims.py --repo-root <root> [--catalog-json PATH]
     python3 scripts/sync_claims.py --repo-root <root> --dry-run
+
+The claims baseline is the site's published full catalog
+(https://aiwave.live/llms.txt, built from live data, all account groups).
+The /api/pricing endpoint is account-group filtered — an anonymous visitor
+sees only the default-group subset — so it is not the claims baseline.
 
 Always run verify_claims.py afterwards, review the git diff, then commit.
 Never point this at the production server or a directory containing secrets.
@@ -22,17 +27,32 @@ import urllib.request
 from datetime import datetime, timezone
 
 ENDPOINT = "https://aiwave.live/api/pricing"
+FULL_CATALOG_URL = "https://aiwave.live/llms.txt"
 CHINESE_PREFIXES = ["deepseek", "glm", "kimi", "qwen", "doubao", "step",
                     "xiaomi", "minimax", "kling", "wan3"]
 VIDEO_MARKERS = ["kling", "seedance", "hailuo", "wan3.0-video", "vidu"]
 
+# The llms.txt catalog block lists every on-sale ID across all groups.
+# Entries look like "- <model-id>: <link or note> (groups: a, b)"; the
+# (groups: ...) annotation distinguishes entries from navigation lines,
+# and IDs may themselves contain ":" (e.g. ":free").
+CATALOG_BLOCK = re.compile(
+    r"<!-- BEGIN AIWAVE MODEL CATALOG -->(.*?)<!-- END AIWAVE MODEL CATALOG -->",
+    re.S,
+)
+CATALOG_ENTRY = re.compile(r"^-\s+(\S+):\s+.*\(groups:[^)]+\)")
+# Refuse to rewrite counts from a truncated or reformatted catalog block.
+MIN_CATALOG_SIZE = 50
+
 # (compiled pattern, group holding the number, key). Must mirror verify_claims.py.
 PATTERNS = [
     (re.compile(r"(\d+)\s+model\s+IDs\s+on\s+the\s+public\s+rate\s+card"), 1, "listed_ids"),
+    (re.compile(r"(\d+)\s+model\s+IDs\s+on\s+sale"), 1, "listed_ids"),
     (re.compile(r"model(?:%20|[-\s])IDs-(\d+)-"), 1, "listed_ids"),
     (re.compile(r"(\d+)\s+Chinese\s+(?:AI\s+|model\s+)?families"), 1, "families"),
     (re.compile(r"(\d+)\s+families"), 1, "families"),
     (re.compile(r"(\d+)\s+video\s+IDs\s+on\s+the\s+public\s+rate\s+card"), 1, "video"),
+    (re.compile(r"(\d+)\s+video\s+IDs\s+on\s+sale"), 1, "video"),
     (re.compile(r"video(?:%20|[-\s])IDs-(\d+)-"), 1, "video"),
     (re.compile(r"(\d+)\s+(?:public\s+)?video[-\s](?:generation\s+)?routes"), 1, "video"),
     (re.compile(r"(?:video(?:%20|[-\s]))?routes?-(\d+)-"), 1, "video"),
@@ -50,13 +70,31 @@ SKIP_FILES = {"verify_claims.py", "sync_claims.py", "catalog-claims.json",
 HISTORY_HINT = re.compile(r"verified\s+20\d\d-|as\s+of\s+20\d\d-|was\s+\"|dated\s+20\d\d")
 
 
+def parse_full_catalog(text):
+    """Convert the llms.txt catalog block into a models-shaped catalog dict."""
+    m = CATALOG_BLOCK.search(text)
+    if not m:
+        raise ValueError("llms.txt has no AIWAVE MODEL CATALOG block")
+    ids = []
+    for line in m.group(1).splitlines():
+        em = CATALOG_ENTRY.match(line.strip())
+        if em:
+            ids.append(em.group(1))
+    if len(ids) != len(set(ids)):
+        raise ValueError("catalog block contains duplicate model IDs")
+    if len(ids) < MIN_CATALOG_SIZE:
+        raise ValueError(f"catalog block parsed only {len(ids)} entries — refusing to trust it")
+    return {"models": [{"model_name": i} for i in ids],
+            "pricing_version": "llms.txt"}
+
+
 def load_catalog(path):
     if path:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
-    req = urllib.request.Request(ENDPOINT, headers={"User-Agent": "aiwave-sync/1.0"})
+    req = urllib.request.Request(FULL_CATALOG_URL, headers={"User-Agent": "aiwave-sync/2.0"})
     with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read().decode("utf-8"))
+        return parse_full_catalog(r.read().decode("utf-8"))
 
 
 def live_numbers(data):
@@ -173,7 +211,7 @@ def main():
           f"{'would be' if args.dry_run else ''} updated.")
     if not args.dry_run:
         stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-        record = {"as_of_utc": stamp, "source": ENDPOINT, **live}
+        record = {"as_of_utc": stamp, "source": FULL_CATALOG_URL, **live}
         out = os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
                                            "catalog-claims.json"))
         with open(out, "w", encoding="utf-8") as f:
@@ -186,4 +224,3 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
-

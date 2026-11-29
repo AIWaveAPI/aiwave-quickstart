@@ -1,8 +1,8 @@
 # AIWave Quickstart
 
 Call Chinese AI models through one OpenAI-compatible endpoint. The live catalog
-currently lists **91 model IDs on the public rate card**, spanning
-**10 Chinese families**, including **13 video IDs on the public rate card**.
+currently lists **91 model IDs on sale** (all account groups), spanning
+**10 Chinese families**, including **13 video IDs on sale**.
 Catalog membership does not prove route health or access for your key; test the
 exact operation you plan to use.
 
@@ -184,10 +184,12 @@ entry is not proof that the route is healthy for your key.
 Main-branch pushes and pull requests run [CI](.github/workflows/ci.yml): Python
 3.8/3.10/3.12 and Node 18/20 syntax checks and offline tests. A scheduled
 live-catalog check also runs daily across six selected developer-facing
-repositories. The live check covers tracked
-route/family/video counts, matching backticked model IDs, and the three numeric
-Popular picks rates in this README. It does not audit every price,
-account-group route, or repository in the organization.
+repositories. Counts and model IDs are verified against the site's published
+full catalog ([llms.txt](https://aiwave.live/llms.txt), all account groups);
+the anonymous `/api/pricing` card is a default-group subset of it. The live
+check covers tracked route/family/video counts, matching backticked model IDs,
+and the three numeric Popular picks rates in this README. It does not audit
+every price, account-group route, or repository in the organization.
 
 Model catalogs drift. For a tracked count mismatch, the checker prints the
 `file:line` and the current count. Use the sync command to propose count
@@ -199,7 +201,7 @@ python3 scripts/verify_claims.py --repo-root <path-to-selected-repos>  # verifie
 git diff                                                        # review before committing
 ```
 
-The last verified snapshot, with its UTC timestamp and pricing version, is
+The last verified snapshot, with its UTC timestamp and catalog source, is
 recorded in [`catalog-claims.json`](catalog-claims.json).
 
 ## 9. Contributing & support

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify tracked catalog-ID, family and video counts against the live endpoint.
+"""Verify tracked catalog-ID, family and video counts against the published catalog.
 
 This scans the ACTUAL TEXT of the repos and reports which file and line is
 stale, so a drifting number can be fixed in one command:
@@ -9,8 +9,14 @@ stale, so a drifting number can be fixed in one command:
 Usage:
     python3 scripts/verify_claims.py [--repo-root PATH] [--catalog-json PATH]
 
---catalog-json  lets CI or an offline machine verify against a saved copy of
-                the public endpoint response. Default fetches the live URL.
+The claims baseline is the site's published full catalog
+(https://aiwave.live/llms.txt, built from live data, all account groups).
+The /api/pricing endpoint is account-group filtered — an anonymous visitor
+sees only the default-group subset — so it is NOT the claims baseline; it is
+fetched only for a non-fatal scope note in live mode.
+
+--catalog-json  lets an offline machine verify against a saved catalog copy.
+                Default fetches the live llms.txt catalog.
 Only PATTERNS matches in SCAN_EXT files are checked; this is not a price audit.
 Exit code 0 = tracked counts match. 1 = stale tracked count(s). 2 = no data.
 No API key required — this reads only public data.
@@ -24,18 +30,33 @@ import urllib.request
 from datetime import datetime, timezone
 
 ENDPOINT = "https://aiwave.live/api/pricing"
+FULL_CATALOG_URL = "https://aiwave.live/llms.txt"
 CHINESE_PREFIXES = ["deepseek", "glm", "kimi", "qwen", "doubao", "step",
                     "xiaomi", "minimax", "kling", "wan3"]
 VIDEO_MARKERS = ["kling", "seedance", "hailuo", "wan3.0-video", "vidu"]
 
+# The llms.txt catalog block lists every on-sale ID across all groups.
+# Entries look like "- <model-id>: <link or note> (groups: a, b)"; the
+# (groups: ...) annotation distinguishes entries from navigation lines,
+# and IDs may themselves contain ":" (e.g. ":free").
+CATALOG_BLOCK = re.compile(
+    r"<!-- BEGIN AIWAVE MODEL CATALOG -->(.*?)<!-- END AIWAVE MODEL CATALOG -->",
+    re.S,
+)
+CATALOG_ENTRY = re.compile(r"^-\s+(\S+):\s+.*\(groups:[^)]+\)")
+# Refuse to verify against a truncated or reformatted catalog block.
+MIN_CATALOG_SIZE = 50
+
 # (regex, group with the number, expected key)
-# A public rate-card entry proves a listed ID, not a successful live route.
+# A published-catalog entry proves a listed ID, not a successful live route.
 PATTERNS = [
     (re.compile(r"(\d+)\s+model\s+IDs\s+on\s+the\s+public\s+rate\s+card"), 1, "listed_ids"),
+    (re.compile(r"(\d+)\s+model\s+IDs\s+on\s+sale"), 1, "listed_ids"),
     (re.compile(r"model(?:%20|[-\s])IDs-(\d+)-"), 1, "listed_ids"),
     (re.compile(r"(\d+)\s+Chinese\s+(?:AI\s+|model\s+)?families"), 1, "families"),
     (re.compile(r"(\d+)\s+families"), 1, "families"),
     (re.compile(r"(\d+)\s+video\s+IDs\s+on\s+the\s+public\s+rate\s+card"), 1, "video"),
+    (re.compile(r"(\d+)\s+video\s+IDs\s+on\s+sale"), 1, "video"),
     (re.compile(r"video(?:%20|[-\s])IDs-(\d+)-"), 1, "video"),
     (re.compile(r"(\d+)\s+(?:public\s+)?video[-\s](?:generation\s+)?routes"), 1, "video"),
     (re.compile(r"(?:video(?:%20|[-\s]))?routes?-(\d+)-"), 1, "video"),  # shields.io badge (URL-encoded or plain)
@@ -51,13 +72,31 @@ SKIP_FILES = {"verify_claims.py", "sync_claims.py", "catalog-claims.json",
 HISTORY_HINT = re.compile(r"verified\s+20\d\d-|as\s+of\s+20\d\d-|was\s+\"|dated\s+20\d\d")
 
 
+def parse_full_catalog(text):
+    """Convert the llms.txt catalog block into a models-shaped catalog dict."""
+    m = CATALOG_BLOCK.search(text)
+    if not m:
+        raise ValueError("llms.txt has no AIWAVE MODEL CATALOG block")
+    ids = []
+    for line in m.group(1).splitlines():
+        em = CATALOG_ENTRY.match(line.strip())
+        if em:
+            ids.append(em.group(1))
+    if len(ids) != len(set(ids)):
+        raise ValueError("catalog block contains duplicate model IDs")
+    if len(ids) < MIN_CATALOG_SIZE:
+        raise ValueError(f"catalog block parsed only {len(ids)} entries — refusing to trust it")
+    return {"models": [{"model_name": i} for i in ids],
+            "pricing_version": "llms.txt"}
+
+
 def load_catalog(path):
     if path:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
-    req = urllib.request.Request(ENDPOINT, headers={"User-Agent": "aiwave-verify/2.0"})
+    req = urllib.request.Request(FULL_CATALOG_URL, headers={"User-Agent": "aiwave-verify/3.0"})
     with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read().decode("utf-8"))
+        return parse_full_catalog(r.read().decode("utf-8"))
 
 
 def live_numbers(data):
@@ -89,6 +128,27 @@ def live_numbers(data):
             "pricing_version": str(data.get("pricing_version") or "?")[:16]}
 
 
+def anonymous_scope_note(full_ids):
+    """Non-fatal note: how much of the catalog the anonymous rate card shows."""
+    try:
+        req = urllib.request.Request(ENDPOINT, headers={"User-Agent": "aiwave-verify/3.0"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.loads(r.read().decode("utf-8"))
+    except Exception as exc:
+        print(f"Scope note skipped (anonymous rate card unavailable): {exc}")
+        return
+    rows = data.get("models") or data.get("data") or []
+    anon_ids = {(row.get("model_name") or row.get("id") or "") for row in rows
+                if isinstance(row, dict)}
+    print(f"Scope note: the anonymous rate card ({ENDPOINT}) currently lists "
+          f"{len(anon_ids & full_ids)} of these {len(full_ids)} on-sale IDs "
+          "(default-group subset).")
+    missing = sorted(anon_ids - full_ids)
+    if missing:
+        print(f"WARNING: {len(missing)} rate-card ID(s) not yet in the published catalog "
+              f"(site rebuild pending): {', '.join(missing[:5])}")
+
+
 def iter_files(root):
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
@@ -105,7 +165,7 @@ def main():
     args = ap.parse_args()
 
     print(f"AIWave published-claims verification — {datetime.now(timezone.utc):%Y-%m-%d %H:%M UTC}")
-    print(f"Source: {args.catalog_json or ENDPOINT}")
+    print(f"Source: {args.catalog_json or FULL_CATALOG_URL}")
     try:
         data = load_catalog(args.catalog_json)
     except Exception as e:
@@ -118,6 +178,13 @@ def main():
         return 2
     print(f"Live: listed_ids={live['listed_ids']} families={live['families']} "
           f"video={live['video']} version={live['pricing_version']}…\n")
+
+    if args.catalog_json is None:
+        full_ids = set()
+        for model in data.get("models") or []:
+            full_ids.add(model.get("model_name") or "")
+        anonymous_scope_note(full_ids)
+        print()
 
     mismatches, scanned = [], 0
     for path in iter_files(args.repo_root):
@@ -159,4 +226,3 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
-
