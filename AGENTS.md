@@ -8,7 +8,7 @@ AIWave（https://aiwave.live/）的官方快速上手仓库：可复制的 curl/
 
 ## 权威数据源（唯一事实）
 
-- **实时价格**：`https://aiwave.live/api/pricing`（97 模型，倍率字段：`model_ratio` / `completion_ratio` / `model_price` / `quota_type`）
+- **实时价格**：`https://aiwave.live/api/pricing`（62 个公开价卡模型；付费组另有 28 个 video / coding-team 路由，见 `scripts/paid-tier-ids.json`。倍率字段：`model_ratio` / `completion_ratio` / `model_price` / `quota_type`）
 - **在售判定**：以服务器 abilities 表路由为准；价格端点在场 ≠ 在售（例：`glm-5-turbo` 两端点都在但无路由 = 停售）
 - `/api/v1/pricing` 是停在 2026-10-24 的**快照**，禁止用于"现价"表述，只可用于标注日期的历史叙事
 - 换算：按量模型输入 USD/1M = `model_ratio` × $2；输出 = `model_ratio` × `completion_ratio` × $2；`model_price` 有值 = 按次计费

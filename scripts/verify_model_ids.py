@@ -1,9 +1,18 @@
 #!/usr/bin/env python3
-"""Verify matching backticked model IDs in Markdown against the live card.
+"""Verify matching backticked model IDs in Markdown against two sources.
 
 A made-up ID in a README is worse than a missing one: a developer copies it,
 gets a 404, and leaves. This checker catches the matching cases, and runs in CI daily
 alongside verify_claims.py.
+
+An ID is accepted when it is either
+  - listed on the anonymous public rate card (/api/pricing returns the `default`
+    group only), or
+  - registered in `paid-tier-ids.json` next to this script: sellable routes that
+    live in vip/svip/coding-team/Visual-Team groups and therefore never appear
+    on the public card. Without that registry, video and coding-team IDs would
+    look invented. The registry is optional — a missing file just means only the
+    public card is checked.
 
 Rules:
   - Only IDs that LOOK like model IDs are checked (backslash-free lowercase
@@ -26,6 +35,10 @@ import urllib.request
 from datetime import datetime, timezone
 
 ENDPOINT = "https://aiwave.live/api/pricing"
+# Sellable IDs that are not on the anonymous public rate card (paid account
+# groups). Kept next to this script so CI needs no extra checkout.
+PAID_TIER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "paid-tier-ids.json")
 PREFIXES = ("deepseek", "qwen", "kimi", "glm-", "kling-", "wan3", "doubao",
             "minimax", "claude-", "gpt-", "cohere/", "nvidia/", "step-",
             "xiaomi/", "happyhorse", "inclusionai/", "vidu")
@@ -56,6 +69,27 @@ def load_catalog(path):
     req = urllib.request.Request(ENDPOINT, headers={"User-Agent": "aiwave-idcheck/1.0"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read().decode("utf-8"))
+
+
+def load_paid_tier_ids(path=PAID_TIER_PATH):
+    """Return every ID registered in the paid-tier table.
+
+    The registry is optional: an absent, unreadable or malformed file yields an
+    empty set so the checker still works against the public card alone. Only
+    lists of non-empty strings are read; metadata keys are ignored.
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(data, dict):
+        return set()
+    ids = set()
+    for value in data.values():
+        if isinstance(value, list):
+            ids.update(v for v in value if isinstance(v, str) and v)
+    return ids
 
 
 def looks_like_id(token):
@@ -91,10 +125,14 @@ def main():
     if not models:
         print("ERROR: empty catalog — refusing to check against nothing.", file=sys.stderr)
         return 2
-    real = {(m.get("model_name") or m.get("id") or "") for m in models}
+    public_ids = {(m.get("model_name") or m.get("id") or "") for m in models}
+    paid_ids = load_paid_tier_ids()
+    real = public_ids | paid_ids
 
     print(f"Model-ID verification — {datetime.now(timezone.utc):%Y-%m-%d %H:%M UTC}")
-    print(f"Source: {args.catalog_json or ENDPOINT} ({len(real)} live IDs)\n")
+    print(f"Source: {args.catalog_json or ENDPOINT} ({len(public_ids)} live IDs)")
+    print(f"Paid-tier registry: {len(paid_ids)} registered ID(s) from "
+          f"{os.path.basename(PAID_TIER_PATH)}\n")
 
     bad, seen = [], 0
     for dirpath, dirnames, filenames in os.walk(args.repo_root):
@@ -124,7 +162,8 @@ def main():
         for rel, lineno, token, snippet in bad:
             print(f"  {rel}:{lineno}  `{token}`")
             print(f"      > {snippet}")
-        print("\nFix the ID (copy it from /api/pricing), or mark it clearly as")
+        print("\nFix the ID (copy it from /api/pricing, or register a sellable")
+        print("paid-tier route in scripts/paid-tier-ids.json), or mark it clearly as")
         print("a negative statement (\"there is no `x` ID\"). Never invent one.")
         return 1
     print("RESULT: CHECKED MODEL ID MENTIONS VERIFIED")

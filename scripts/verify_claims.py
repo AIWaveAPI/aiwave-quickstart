@@ -14,6 +14,16 @@ Usage:
 Only PATTERNS matches in SCAN_EXT files are checked; this is not a price audit.
 Exit code 0 = tracked counts match. 1 = stale tracked count(s). 2 = no data.
 No API key required — this reads only public data.
+
+Two sources, deliberately:
+  listed_ids / families  come from the anonymous public rate card. That card
+                         returns the `default` group only, so it cannot see
+                         video or coding-team routes.
+  video                  comes from `paid-tier-ids.json` next to this script:
+                         the sellable routes that live in vip/svip/coding-team/
+                         Visual-Team groups and never appear on the public card.
+                         Counting video IDs on the public card would always read
+                         0 and would wrongly imply video is not sold.
 """
 import argparse
 import json
@@ -24,6 +34,10 @@ import urllib.request
 from datetime import datetime, timezone
 
 ENDPOINT = "https://aiwave.live/api/pricing"
+# Sellable routes that are not on the anonymous public rate card (paid account
+# groups). Kept next to this script so CI needs no extra checkout.
+PAID_TIER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "paid-tier-ids.json")
 CHINESE_PREFIXES = ["deepseek", "glm", "kimi", "qwen", "doubao", "step",
                     "xiaomi", "minimax", "kling", "wan3"]
 VIDEO_MARKERS = ["kling", "seedance", "hailuo", "wan3.0-video", "vidu"]
@@ -60,7 +74,26 @@ def load_catalog(path):
         return json.loads(r.read().decode("utf-8"))
 
 
-def live_numbers(data):
+def load_paid_tier_video_count(path=PAID_TIER_PATH):
+    """Return the number of registered paid-tier video routes, or None.
+
+    None means "no registry": the caller then falls back to counting video
+    markers on the public card, which is what the offline unit tests exercise.
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    video = data.get("video")
+    if not isinstance(video, list):
+        return None
+    return len([v for v in video if isinstance(v, str) and v])
+
+
+def live_numbers(data, paid_tier_path=None):
     if not isinstance(data, dict):
         raise ValueError("catalog response is not an object")
     models = data.get("models") or data.get("data") or []
@@ -85,7 +118,12 @@ def live_numbers(data):
                 break
     video = [name for name in names
              if any(k in name.lower() for k in VIDEO_MARKERS)]
-    return {"listed_ids": len(names), "families": len(families), "video": len(video),
+    video_count = len(video)
+    if paid_tier_path:
+        registered = load_paid_tier_video_count(paid_tier_path)
+        if registered is not None:
+            video_count = registered
+    return {"listed_ids": len(names), "families": len(families), "video": video_count,
             "pricing_version": str(data.get("pricing_version") or "?")[:16]}
 
 
@@ -112,12 +150,14 @@ def main():
         print(f"ERROR: cannot load catalog: {e}", file=sys.stderr)
         return 2
     try:
-        live = live_numbers(data)
+        live = live_numbers(data, paid_tier_path=PAID_TIER_PATH)
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     print(f"Live: listed_ids={live['listed_ids']} families={live['families']} "
-          f"video={live['video']} version={live['pricing_version']}…\n")
+          f"video={live['video']} version={live['pricing_version']}…")
+    print(f"Video source: {os.path.basename(PAID_TIER_PATH)} "
+          f"(paid-tier registry, not the anonymous card)\n")
 
     mismatches, scanned = [], 0
     for path in iter_files(args.repo_root):

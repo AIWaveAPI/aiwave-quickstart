@@ -6,6 +6,11 @@ files each time is how stale numbers survive. This script finds the defined
 count patterns in the repos and rewrites ONLY the number, keeping the surrounding
 text intact.
 
+Two sources, deliberately: listed_ids/families come from the anonymous public
+rate card, while the video count comes from `paid-tier-ids.json` next to this
+script, because video routes are sold through paid account groups and never
+appear on the public card.
+
 Usage:
     python3 scripts/sync_claims.py --repo-root <root> [--catalog-json PATH]
     python3 scripts/sync_claims.py --repo-root <root> --dry-run
@@ -22,6 +27,10 @@ import urllib.request
 from datetime import datetime, timezone
 
 ENDPOINT = "https://aiwave.live/api/pricing"
+# Sellable routes that are not on the anonymous public rate card (paid account
+# groups). Kept next to this script so CI needs no extra checkout.
+PAID_TIER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                              "paid-tier-ids.json")
 CHINESE_PREFIXES = ["deepseek", "glm", "kimi", "qwen", "doubao", "step",
                     "xiaomi", "minimax", "kling", "wan3"]
 VIDEO_MARKERS = ["kling", "seedance", "hailuo", "wan3.0-video", "vidu"]
@@ -59,7 +68,26 @@ def load_catalog(path):
         return json.loads(r.read().decode("utf-8"))
 
 
-def live_numbers(data):
+def load_paid_tier_video_count(path=PAID_TIER_PATH):
+    """Return the number of registered paid-tier video routes, or None.
+
+    Mirrors verify_claims.load_paid_tier_video_count so "sync then verify"
+    cannot loop: both tools must agree on the video number.
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    video = data.get("video")
+    if not isinstance(video, list):
+        return None
+    return len([v for v in video if isinstance(v, str) and v])
+
+
+def live_numbers(data, paid_tier_path=None):
     if not isinstance(data, dict):
         raise ValueError("catalog response is not an object")
     models = data.get("models") or data.get("data") or []
@@ -84,7 +112,12 @@ def live_numbers(data):
                 break
     video = [name for name in names
              if any(k in name.lower() for k in VIDEO_MARKERS)]
-    return {"listed_ids": len(names), "families": len(families), "video": len(video),
+    video_count = len(video)
+    if paid_tier_path:
+        registered = load_paid_tier_video_count(paid_tier_path)
+        if registered is not None:
+            video_count = registered
+    return {"listed_ids": len(names), "families": len(families), "video": video_count,
             "pricing_version": str(data.get("pricing_version") or "?")[:16]}
 
 
@@ -123,11 +156,12 @@ def main():
 
     data = load_catalog(args.catalog_json)
     try:
-        live = live_numbers(data)
+        live = live_numbers(data, paid_tier_path=PAID_TIER_PATH)
     except ValueError as exc:
         sys.exit(f"ERROR: {exc}")
     print(f"Live catalog: listed_ids={live['listed_ids']} families={live['families']} "
           f"video={live['video']} version={live['pricing_version']}…")
+    print(f"Video source: {os.path.basename(PAID_TIER_PATH)} (paid-tier registry)")
     print(f"{'DRY RUN — nothing written' if args.dry_run else 'Writing changes'}\n")
 
     changed_files = 0

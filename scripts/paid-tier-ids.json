@@ -1,0 +1,39 @@
+{
+  "as_of_utc": "2026-12-07",
+  "source": "production abilities table, enabled=1, groups excluding default",
+  "note": "Sellable routes that are not on the anonymous public rate card. Verify against the console before adding an ID.",
+  "video": [
+    "MiniMax-Hailuo-02",
+    "MiniMax-Hailuo-2.3",
+    "MiniMax-Hailuo-2.3-Fast",
+    "doubao-seedance-2-0-260128",
+    "doubao-seedance-2-0-fast-260128",
+    "doubao-seedance-2-0-mini-260615",
+    "doubao-seedance-2-5-260628",
+    "kling-v2-6",
+    "kling-v3",
+    "kling-v3-omni",
+    "kling-video-o1",
+    "wan3.0-video",
+    "wan3.0-video-prime"
+  ],
+  "claude_coding_team": [
+    "claude-fable-5-1-coding-team",
+    "claude-fable-5-coding-team",
+    "claude-opus-4-6-coding-team",
+    "claude-opus-4-7-coding-team",
+    "claude-opus-4-8-coding-team",
+    "claude-opus-5-5-coding-team",
+    "claude-opus-5-coding-team",
+    "claude-sonnet-4-6-coding-team",
+    "claude-sonnet-5-coding-team"
+  ],
+  "gpt_coding_team": [
+    "gpt-5.6-luna-coding-team",
+    "gpt-5.6-sol-coding-team",
+    "gpt-5.6-terra-coding-team",
+    "gpt-6-astra-coding-team",
+    "gpt-6-luna-coding-team",
+    "gpt-6-sol-coding-team"
+  ]
+}

@@ -1,12 +1,12 @@
 # AIWave Quickstart
 
 Call Chinese AI models through one OpenAI-compatible endpoint. The live catalog
-currently lists **91 model IDs on the public rate card**, spanning
-**10 Chinese families**, including **13 video IDs on the public rate card**.
+currently lists **62 model IDs on the public rate card**, spanning
+**8 Chinese families** (10 across all account groups).
 Catalog membership does not prove route health or access for your key; test the
 exact operation you plan to use.
 
-[![Models](https://img.shields.io/badge/model%20IDs-91-blue)](https://aiwave.live/models)
+[![Models](https://img.shields.io/badge/model%20IDs-62-blue)](https://aiwave.live/models)
 [![Video](https://img.shields.io/badge/video%20IDs-13-purple)](https://aiwave.live/models)
 [![Docs](https://img.shields.io/badge/docs-quickstart-blue)](https://aiwave.live/docs/quickstart)
 
@@ -21,9 +21,10 @@ curl -s https://aiwave.live/api/pricing | python3 -c \
   "import sys,json; d=json.load(sys.stdin); ms=d['models'] if 'models' in d else d['data']; print('\n'.join(m['model_name'] for m in ms))"
 ```
 
-Common searches and the exact IDs on our card (a lookup table, not a review):
+Common searches and the exact IDs we serve on the public rate card or paid
+account groups (a lookup table, not a review):
 
-| Searching for | Exact IDs currently on the card |
+| Searching for | Exact IDs we serve |
 |---|---|
 | `deepseek v4 flash` / `deepseek flash` | `deepseek-v4-flash`, `deepseek-flash`, `deepseek-v4.1-flash` |
 | `deepseek v4 pro` | `deepseek-v4-pro` |
