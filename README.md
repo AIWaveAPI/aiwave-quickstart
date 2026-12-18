@@ -1,12 +1,12 @@
 # AIWave Quickstart
 
 Call Chinese AI models through one OpenAI-compatible endpoint. The live catalog
-currently lists **62 model IDs on the public rate card**, spanning
+currently lists **59 model IDs on the public rate card**, spanning
 **8 Chinese families** (10 across all account groups).
 Catalog membership does not prove route health or access for your key; test the
 exact operation you plan to use.
 
-[![Models](https://img.shields.io/badge/model%20IDs-62-blue)](https://aiwave.live/models)
+[![Models](https://img.shields.io/badge/model%20IDs-59-blue)](https://aiwave.live/models)
 [![Video](https://img.shields.io/badge/video%20IDs-13-purple)](https://aiwave.live/models)
 [![Docs](https://img.shields.io/badge/docs-quickstart-blue)](https://aiwave.live/docs/quickstart)
 
